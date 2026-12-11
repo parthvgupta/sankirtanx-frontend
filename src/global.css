@@ -1,0 +1,26 @@
+@import 'tailwindcss';
+@import 'uniwind';
+@import 'panelui-native/theme.css';
+
+@source '../node_modules/panelui-native/src';
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: #f6f8f5;
+      --color-foreground: #142b23;
+      --color-primary: #215c46;
+      --color-primary-foreground: #ffffff;
+      --color-muted-foreground: #475e54;
+      --color-border: #bfcfc5;
+    }
+    @variant dark {
+      --color-background: #111c17;
+      --color-foreground: #edf5ed;
+      --color-primary: #a3d5ab;
+      --color-primary-foreground: #10291c;
+      --color-muted-foreground: #acbfb1;
+      --color-border: #43574b;
+    }
+  }
+}
