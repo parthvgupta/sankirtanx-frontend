@@ -30,7 +30,7 @@ test('a code alone never displays a staff profile and a failed live check hides 
   assert.equal(app.snapshot().kind, 'unavailable');
   api.me = async () => staff;
   await app.activate();
-  assert.deepEqual(app.snapshot(), {kind: 'profile', staff});
+  assert.deepEqual(app.snapshot(), {kind: 'signup', staff});
   api.me = async () => {throw new IdentityError(401);};
   await app.refresh();
   assert.equal(app.snapshot().kind, 'signIn');
@@ -99,4 +99,91 @@ test('a malformed staff assignment cannot cross the API boundary', async () => {
   const client = identityClient(() => 'https://example.test', async () =>
     new Response(JSON.stringify({...staff, roleId: 'administrator'})));
   await assert.rejects(client.me(token), /Invalid staff assignment/);
+});
+
+const details = {firstName: 'Asha', lastName: 'Rao', phone: '+919876543210', dob: '29/02/2000'};
+
+test('signup resumes on Home only after the same staff session is revalidated', async () => {
+  const {app, api, store} = setup();
+  await app.activate();
+  await app.signIn('fixture');
+  await app.completeSignup({...details, dob: '31/02/2000'});
+  assert.equal(app.snapshot().kind, 'signup');
+  await app.completeSignup(details);
+  assert.deepEqual(app.snapshot(), {kind: 'home', staff, details});
+  const reopened = sessionController(api, store);
+  await reopened.activate();
+  assert.equal(reopened.snapshot().kind, 'home');
+  api.me = async () => ({...staff, locationId: 9});
+  await reopened.refresh();
+  assert.equal(reopened.snapshot().staff.locationId, 9);
+  api.me = async () => ({...staff, staffId: 'another-staff-member'});
+  await reopened.refresh();
+  assert.equal(reopened.snapshot().kind, 'signup');
+  assert.equal((await store.read()).profile, undefined);
+});
+
+test('revocation while filling signup prevents saving personal data or opening Home', async () => {
+  const {app, api, store} = setup();
+  await app.activate();
+  await app.signIn('fixture');
+  api.me = async () => { throw new IdentityError(401); };
+  await app.completeSignup(details);
+  assert.equal(app.snapshot().kind, 'signIn');
+  assert.equal(await store.read(), null);
+});
+
+test('locking while signup is waiting for the server prevents a late save', async () => {
+  const {app, api, store} = setup();
+  await app.activate();
+  await app.signIn('fixture');
+  const pending = Promise.withResolvers();
+  api.me = () => pending.promise;
+  const saving = app.completeSignup(details);
+  app.lock();
+  pending.resolve(staff);
+  await saving;
+  assert.equal(app.snapshot().kind, 'locked');
+  assert.equal((await store.read()).profile, undefined);
+});
+
+test('sign-out removes the local profile even when server revocation is pending', async () => {
+  const {app, api, store} = setup();
+  await app.activate();
+  await app.signIn('fixture');
+  await app.completeSignup(details);
+  api.revoke = async () => { throw new Error('offline'); };
+  await app.signOut();
+  assert.equal(app.snapshot().kind, 'unavailable');
+  assert.deepEqual(await store.read(), {purpose: 'revocation', token});
+});
+
+test('failed secure storage writes leave signup open for a retry', async () => {
+  const {app, store} = setup();
+  await app.activate();
+  await app.signIn('fixture');
+  const original = store.write;
+  store.write = async () => {throw new Error('store unavailable');};
+  await app.completeSignup(details);
+  assert.ok(app.snapshot().message);
+  assert.equal(app.snapshot().kind, 'signup');
+  store.write = original;
+  await app.completeSignup(details);
+  assert.equal(app.snapshot().kind, 'home');
+});
+
+test('a secure-storage marker failure still revokes the session and clears signup details', async () => {
+  const {app, api, store} = setup();
+  let revoked = false;
+  api.revoke = async () => { revoked = true; };
+  await app.activate();
+  await app.signIn('fixture');
+  await app.completeSignup(details);
+  store.write = async () => { throw new Error('cannot persist marker'); };
+  await app.signOut();
+  assert.equal(revoked, true);
+  assert.equal(await store.read(), null);
+  const reopened = sessionController(api, store);
+  await reopened.activate();
+  assert.equal(reopened.snapshot().kind, 'signIn');
 });

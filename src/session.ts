@@ -1,6 +1,10 @@
 import { IdentityError, type Identity, type Staff } from './identity.ts';
+import { validateDetails, type StaffDetails } from './staff-details.ts';
 
-export type Credential = { purpose: 'session' | 'revocation'; token: string };
+type LocalProfile = { staffId: string; details: StaffDetails };
+export type Credential =
+  | { purpose: 'session'; token: string; profile?: LocalProfile }
+  | { purpose: 'revocation'; token: string };
 export type CredentialStore = {
   read: () => Promise<Credential | null>;
   write: (credential: Credential) => Promise<void>;
@@ -11,7 +15,8 @@ export type SessionView =
   | { kind: 'checking' | 'locked' | 'exchanging' | 'signingOut' }
   | { kind: 'signIn'; message?: string }
   | { kind: 'unavailable'; message: string }
-  | { kind: 'profile'; staff: Staff };
+  | { kind: 'signup'; staff: Staff; saving?: boolean; message?: string }
+  | { kind: 'home'; staff: Staff; details: StaffDetails };
 
 function denied(error: unknown) {
   return error instanceof IdentityError && (error.status === 401 || error.status === 403);
@@ -51,7 +56,10 @@ export function sessionController(api: Identity, store: CredentialStore) {
     await store.clear();
     signingOut = false;
   }
-  async function validate(publish: (view: SessionView) => void) {
+  async function validate(
+    publish: (view: SessionView) => void,
+    submission?: LocalProfile & { epoch: number },
+  ) {
     const stored = await store.read();
     if (!stored) {
       signingOut = false;
@@ -60,18 +68,43 @@ export function sessionController(api: Identity, store: CredentialStore) {
     }
     if (stored.purpose === 'revocation' || signingOut) {
       signingOut = true;
+      let markerSaved = stored.purpose === 'revocation';
+      if (!markerSaved) {
+        try {
+          await store.write({purpose: 'revocation', token: stored.token});
+          markerSaved = true;
+        } catch {
+          // The server can still revoke this token if local storage is unavailable.
+        }
+      }
       try {
-        if (stored.purpose !== 'revocation') await store.write({ ...stored, purpose: 'revocation' });
         await finishLogout(stored);
         publish({kind: 'signIn'});
       } catch {
-        publish({kind: 'unavailable', message: 'Sign-out is pending. Reconnect to end this session.'});
+        publish({kind: 'unavailable', message: markerSaved
+          ? 'Sign-out is pending. Reconnect to end this session.'
+          : 'Sign-out could not be confirmed. Retry here or ask your administrator to revoke access.'});
       }
       return;
     }
     try {
       const staff = await api.me(stored.token);
-      publish({kind: 'profile', staff});
+      if (submission && submission.staffId === staff.staffId) {
+        if (!active || submission.epoch !== generation) return;
+        try {
+          await store.write({ purpose: 'session', token: stored.token,
+            profile: { staffId: staff.staffId, details: submission.details } });
+        } catch {
+          publish({kind: 'signup', staff, message: 'Your details could not be saved on this device. Try again.'});
+          return;
+        }
+        publish({kind: 'home', staff, details: submission.details});
+      } else if (stored.profile?.staffId === staff.staffId) {
+        publish({kind: 'home', staff, details: stored.profile.details});
+      } else {
+        if (stored.profile) await store.write({purpose: 'session', token: stored.token});
+        publish({kind: 'signup', staff});
+      }
     } catch (error) {
       if (!denied(error)) throw error;
       await store.clear();
@@ -101,7 +134,7 @@ export function sessionController(api: Identity, store: CredentialStore) {
       show({kind: 'unavailable', message: signingOut ? 'Sign-out is pending. Reconnect to end this session.' : disconnected});
     },
     refresh() {
-      if (!active || refreshQueued || state.kind !== 'profile') return queue;
+      if (!active || refreshQueued || !(state.kind === 'home' || (state.kind === 'signup' && !state.saving))) return queue;
       refreshQueued = true;
       return run(validate).finally(() => { refreshQueued = false; });
     },
@@ -131,8 +164,17 @@ export function sessionController(api: Identity, store: CredentialStore) {
         await validate(publish);
       });
     },
+    completeSignup(input: StaffDetails) {
+      if (!active || state.kind !== 'signup' || state.saving) return queue;
+      const {details, errors} = validateDetails(input);
+      if (Object.keys(errors).length) return queue;
+      const {staff} = state;
+      const epoch = ++generation;
+      show({kind: 'signup', staff, saving: true});
+      return run(publish => validate(publish, {staffId: staff.staffId, details, epoch}));
+    },
     signOut() {
-      if (!active || (state.kind !== 'profile' && state.kind !== 'unavailable')) return queue;
+      if (!active || (state.kind !== 'signup' && state.kind !== 'home' && state.kind !== 'unavailable')) return queue;
       generation++;
       signingOut = true;
       show({kind: 'signingOut'});

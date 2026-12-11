@@ -12,6 +12,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { identityClient, identityOrigin } from './identity';
 import { sessionController } from './session';
 import { credentials } from './storage';
+import { HomeScreen, SignupScreen } from './StaffOnboarding';
 
 const api = identityClient(() => identityOrigin(process.env.EXPO_PUBLIC_IDENTITY_URL, __DEV__), nativeFetch);
 const session = sessionController(api, credentials);
@@ -22,19 +23,19 @@ function AccessForm({ message }: { message?: string }) {
     void session.signIn(code);
   }
   return <>
-    <Text accessibilityRole="header" className="text-4xl font-semibold tracking-tight text-foreground">Staff sign-in</Text>
-    <Text className="mb-4 text-base text-muted-foreground">Enter the one-time code from your administrator.</Text>
+    <Text accessibilityRole="header" className="text-4xl font-semibold tracking-tight text-foreground">Enter your access code</Text>
+    <Text className="mb-4 text-base text-muted-foreground">Use the one-time code from your administrator to set up your staff profile.</Text>
     <Field invalid={Boolean(message)}>
       <Field.Label>Access code</Field.Label>
       <Input
-        accessibilityLabel="Access code" placeholder="Enter or paste your code"
+        testID="access-code" accessibilityLabel="Access code" placeholder="Enter or paste your code"
         value={code} onChangeText={setCode} secureTextEntry autoCapitalize="none"
         autoCorrect={false} spellCheck={false} autoComplete="off" importantForAutofill="no"
         textContentType="none" maxLength={256} returnKeyType="go" onSubmitEditing={submit}
       />
       {message ? <Field.Error>{message}</Field.Error> : null}
     </Field>
-    <Button fullWidth size="lg" disabled={!code.trim()} onPress={submit}>Sign in</Button>
+    <Button testID="access-continue" fullWidth size="lg" disabled={!code.trim()} onPress={submit}>Continue</Button>
   </>;
 }
 
@@ -64,22 +65,12 @@ function StaffScreen() {
     case 'signIn':
       body = <AccessForm message={state.message} />;
       break;
-    case 'profile':
-      body = <>
-        <Text accessibilityRole="header" className="text-4xl font-semibold tracking-tight text-foreground">Your assignment</Text>
-        <View className="my-3 gap-4 rounded-2xl border border-border bg-card px-5 py-5">
-          <View className="gap-1">
-            <Text className="text-sm text-muted-foreground">Staff role</Text>
-            <Text className="text-xl font-semibold text-foreground">Role {state.staff.roleId}</Text>
-          </View>
-          <View className="h-px bg-border" />
-          <View className="gap-1">
-            <Text className="text-sm text-muted-foreground">Assigned location</Text>
-            <Text className="text-xl font-semibold text-foreground">Location {state.staff.locationId}</Text>
-          </View>
-        </View>
-        <Button variant="outline" size="lg" fullWidth onPress={() => void session.signOut()}>Sign out</Button>
-      </>;
+    case 'signup':
+      body = <SignupScreen key={state.staff.staffId} saving={Boolean(state.saving)} error={state.message}
+        onComplete={details => void session.completeSignup(details)} onSignOut={() => void session.signOut()} />;
+      break;
+    case 'home':
+      body = <HomeScreen profile={state.details} staff={state.staff} onSignOut={() => void session.signOut()} />;
       break;
     case 'unavailable':
       body = <>
