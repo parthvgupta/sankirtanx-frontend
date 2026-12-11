@@ -1,6 +1,6 @@
 # SankirtanX staff app
 
-Android and iOS staff sign in with a one-time code issued by an operator. The app displays the role and location returned by the backend. It has no public registration or donor-data screens.
+Staff enter their operator-issued access code, then complete signup with their first name, last name, phone number and date of birth. Home greets the staff member and displays the role and location from the live API. Returning staff with a valid session on the same installation resume on Home.
 
 ## Run locally
 
@@ -19,6 +19,8 @@ npm run android
 The example uses loopback on both platforms. Repeat `adb reverse` after reconnecting or restarting the Android emulator. For iOS Simulator run `npm run ios` on a Mac with Xcode. Development on physical devices requires a reachable HTTPS gateway with a trusted certificate. Restart Metro after changing the URL. This is a public origin setting. Keep codes and credentials out of environment files.
 
 Generate a fresh staff code using the local operator command (`python3 dev/local.py create 3 2` from the backend repository, for role 3 at location 2) and paste it in **Access code**. A lost response can consume a code. The operator can issue a replacement. The role and location come from the server and cannot be selected at sign-in.
+
+The four signup fields are saved in the device’s protected SecureStore for the current session. This frontend flow sends no profile fields to the backend and does not verify phone ownership. Sign-out and detected revocation clear the local profile. OTP sign-in is deferred.
 
 ## Checks
 
