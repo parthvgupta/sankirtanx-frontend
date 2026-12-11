@@ -11,10 +11,12 @@ git clone https://github.com/parthvgupta/sankirtanx-frontend.git
 cd sankirtanx-frontend
 npm ci --no-audit --no-fund
 cp .env.example .env.local
+# Boot your emulator in Android Studio, then forward its loopback to the API gateway.
+adb reverse tcp:4100 tcp:4100
 npm run android
 ```
 
-The example points to the host machine from the Android emulator. For iOS Simulator set `EXPO_PUBLIC_IDENTITY_URL=http://127.0.0.1:4100` and run `npm run ios` on a Mac with Xcode. Development on physical devices requires a reachable HTTPS gateway with a trusted certificate. Restart Metro after changing the URL. This is a public origin setting. Keep codes and credentials out of environment files.
+The example uses loopback on both platforms. Repeat `adb reverse` after reconnecting or restarting the Android emulator. For iOS Simulator run `npm run ios` on a Mac with Xcode. Development on physical devices requires a reachable HTTPS gateway with a trusted certificate. Restart Metro after changing the URL. This is a public origin setting. Keep codes and credentials out of environment files.
 
 Generate a fresh staff code using the local operator command (`python3 dev/local.py create 3 2` from the backend repository, for role 3 at location 2) and paste it in **Access code**. A lost response can consume a code. The operator can issue a replacement. The role and location come from the server and cannot be selected at sign-in.
 
